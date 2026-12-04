@@ -25,9 +25,10 @@ dist/
 frontend/dist/
 frontend/.vite/
 
-# Model artifacts (generate with train script)
+# Model artifacts (keep pre-trained PhishGuard-Stack model for instant lab demo)
 backend/models/*.pkl
 backend/models/*.joblib
+!backend/models/phishguard_model.joblib
 
 # Data (download with dataset script)
 backend/data/*.csv

@@ -1,4 +1,4 @@
-# PhishGuard — ML Phishing URL Screening Platform
+# PhishGuard-Stack — Fetch-Free ML Phishing URL Screening Platform
 
 [![Python](https://img.shields.io/badge/Python-3.14-blue.svg)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115.5-009688.svg)](https://fastapi.tiangolo.com)
@@ -6,157 +6,122 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7.2-3178C6.svg)](https://www.typescriptlang.org)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.4.17-38B2AC.svg)](https://tailwindcss.com)
 
-A full-stack, fetch-free machine learning screening system for detecting phishing URLs from lexical, structural, and character n-gram signals.
+A full-stack, **strictly fetch-free** machine learning screening system for detecting phishing URLs from multi-view lexical, structural, brand-deception, and character $n$-gram signals — with **zero outbound DNS/HTTP requests** to the suspect target.
 
 ---
 
 ## 1. Project Overview
 
-PhishGuard-Stack accepts a user-provided URL, extracts 48 multi-view structural, brand-deception, and information-theoretic features alongside character 3–5 gram TF-IDF representations without making any network request, and applies a domain-grouped out-of-fold calibrated stacking ensemble (`PhishGuard-Stack`) to predict phishing probability (**93.00% domain-disjoint accuracy**, **0.9833 ROC-AUC** on Hannousse & Yahiouche 2021; **92.25%** zero-shot on Ebbu2017; **90.33%** live recall on 2026 OpenPhish).
+**PhishGuard-Stack** inspects a candidate URL string locally and maps it into two complementary views without touching the suspect server:
+1. **48-Dimensional Multi-View Vector** ($\Phi_{\text{I}}$–$\Phi_{\text{IV}}$): classical lexical counts (24), public-suffix-aware `eTLD+1` domain topology (8), homoglyph-normalized brand-spoofing divergence & typosquatting (8), and Dirichlet-smoothed hostname KL-divergence & character morphology (8).
+2. **Sublinear Character $n$-Gram TF-IDF** ($3 \le n \le 5$, up to $22{,}000$ features).
+
+Four heterogeneous base learners ($L_2$ Logistic Regression, Balanced Random Forest, Histogram Gradient Boosting, and a Character $n$-Gram linear margin classifier) are combined via **5-fold registrable-domain-disjoint out-of-fold sigmoid meta-stacking** with epistemic disagreement gating and benign-centroid feature attribution.
+
+### Benchmark Highlights (Zero Domain Overlap)
+- **Hannousse & Yahiouche 2021 ($11{,}429$ URLs, $7{,}188$ unique domains):** **93.00%** test accuracy ($92.69\% \pm 0.40\%$ across 5 domain-disjoint folds), **0.9308** F1, **0.9833** ROC-AUC, **0.0494** Brier score, **0.0188** ECE.
+- **Sahingoz Ebbu2017 Zero-Shot ($10{,}000$ unseen URLs):** **92.25%** accuracy ($+7.68$ percentage points over 24-feature RF).
+- **Live 2026 OpenPhish Zero-Day Feed ($300$ active URLs, $53.3\%$ HTTPS):** **90.33%** zero-day recall at **12.72 ms** median single-URL CPU latency.
 
 > [!IMPORTANT]
-> **Safety Notice:** PhishGuard never makes network requests to, renders, or executes content from user-submitted URLs. It operates purely on string-derived syntax to eliminate drive-by download risks and client exploitation. This tool is a machine-learning screening aid, **not a security guarantee**.
+> **Safety Notice:** PhishGuard never makes network requests to, renders, or executes content from user-submitted URLs. It is an ML screening aid, **not a security guarantee**.
 
 ---
 
 ## 2. Technology Stack
 
-- **Frontend:** React 18, Vite, TypeScript, Tailwind CSS, Lucide React icons
-- **Backend:** Python 3.14, FastAPI, Pydantic, Uvicorn, SQLite
-- **Machine Learning:** scikit-learn, pandas, NumPy, joblib
-- **Testing:** pytest, FastAPI TestClient (`httpx`)
-- **Documentation & Research:** LaTeX (`IEEEtran` conference paper & technical seminar report)
+- **Frontend Web Console:** React 18, TypeScript, Vite, Tailwind CSS, Lucide React
+- **Backend & Inference API:** Python, FastAPI, Pydantic, Uvicorn, SQLite (parameterized + query-redacted)
+- **Machine Learning:** scikit-learn, NumPy, pandas, joblib (`backend/models/phishguard_model.joblib` included for instant demo)
+- **Browser Protection:** Chromium Manifest V3 Extension (`extension/`) using `chrome.webNavigation.onBeforeNavigate`
+- **CLI Scanner:** Standalone terminal tool (`main.py`) with `text`, `json`, and `compact` outputs
+- **Testing:** `pytest` + FastAPI `TestClient` (`httpx`) — **63 tests**
+- **Research & Documentation:** IEEEtran conference paper (`paper/paper.pdf`) & PCU Technical Seminar Report (`report/main.pdf`)
 
 ---
 
 ## 3. Project Structure
 
-```
+```text
 phishguard/
-├── frontend/
-│   ├── src/
-│   │   ├── components/      # Navbar, ScannerInput, ResultCard
-│   │   ├── pages/           # ScannerPage, DashboardPage, HistoryPage, AboutPage
-│   │   ├── services/        # api.ts (REST client)
-│   │   ├── types/           # TypeScript interfaces
-│   │   ├── App.tsx          # Root routing and health polling
-│   │   └── main.tsx
-│   ├── package.json
-│   ├── vite.config.ts       # Reverse proxy configuration (/api -> :8000)
-│   └── tailwind.config.js   # Cybersecurity dark-navy theme
+├── run_demo.ps1                   # One-click Windows PowerShell lab launcher
+├── main.py                        # Standalone CLI URL scanner
+├── extension/                     # Chromium Manifest V3 pre-navigation shield
+├── frontend/                      # React + TypeScript + Tailwind triage console
 ├── backend/
 │   ├── app/
-│   │   ├── main.py          # FastAPI application entry point
-│   │   ├── api/routes.py    # /health, /scan, /metrics, /history
-│   │   ├── core/config.py   # Pydantic BaseSettings
-│   │   ├── schemas/         # Request & response schemas
+│   │   ├── main.py                # FastAPI entry point
+│   │   ├── api/routes.py          # /health, /scan, /model/metrics, /history
 │   │   ├── ml/
-│   │   │   ├── feature_extractor.py  # 48 multi-view URL deception & divergence features
-│   │   │   ├── ensemble.py           # PhishGuard-Stack dual-modal calibrated ensemble
-│   │   │   └── model_service.py      # Joblib model loader, calibration & attribution
-│   │   └── database/db.py   # SQLite parameterized audit logging
-│   ├── training/
-│   │   ├── dataset_loader.py    # Real-world phishing benchmark loader
-│   │   ├── feature_extraction.py# Feature pipeline for training data
-│   │   ├── train_model.py       # Domain-disjoint benchmark, 9 models, baselines & ablations
-│   │   └── evaluate_model.py    # Standalone evaluation script
-│   ├── models/              # Saved model (.joblib) & metrics (.json)
-│   ├── data/                # Real benchmark CSV/JSON/live feeds
-│   ├── tests/               # 63 pytest unit and integration tests
-│   └── requirements.txt
+│   │   │   ├── feature_extractor.py  # 48 deterministic fetch-free features
+│   │   │   ├── ensemble.py           # PhishGuardStackClassifier (dual-modal OOF stack)
+│   │   │   └── model_service.py      # Model loader, calibration & centroid attribution
+│   │   └── database/db.py         # Query-redacted SQLite audit store
+│   ├── models/
+│   │   ├── phishguard_model.joblib   # Pre-trained PhishGuard-Stack artifact
+│   │   └── evaluation_metrics.json   # Saved domain-disjoint benchmarks
+│   ├── training/                  # Benchmark loader, train_model.py, evaluate_model.py
+│   └── tests/                     # 63 unit & integration tests
 ├── docs/
-│   ├── ARCHITECTURE.md      # System architecture & Mermaid diagrams
-│   ├── DATASET.md           # Dataset schema & 24 feature descriptions
-│   ├── MODEL_EVALUATION.md  # Training metrics, F1 scores & confusion matrix
-│   ├── API.md               # REST API documentation & JSON examples
-│   ├── SEMINAR_DEMO_SCRIPT.md # Step-by-step Review 2 presentation script
-│   └── VIVA_PREPARATION.md  # Technical Q&A preparation for seminar viva
-├── paper/
-│   └── paper.tex            # Full IEEE conference research paper in LaTeX
-├── report/
-│   └── seminar_report.tex   # Formal university seminar report in LaTeX
-├── .gitignore
-└── README.md
+│   ├── SEMINAR_A_TO_Z_GUIDE.md    # Complete A-to-Z explanation, formulas & viva Q&A
+│   ├── ARCHITECTURE.md            # System architecture & Mermaid diagrams
+│   ├── API.md                     # REST API documentation
+│   └── VIVA_PREPARATION.md        # Viva Q&A notes
+├── paper/                         # IEEE conference paper (paper.tex, Research_paper_submitted.tex, paper.pdf)
+└── report/                        # PCU Technical Seminar Report (main.tex, main.pdf)
 ```
 
 ---
 
-## 4. Quick Start (Windows PowerShell)
+## 4. Quick Start on Any Windows PC (Lab / Demo Ready)
 
-### Step 1: Clone or Navigate to the Workspace
+### Option A: One-Click Launcher (Recommended)
 ```powershell
-cd "c:\Users\admin\Desktop\VS Codes\Projects\Phishing Detection\phishguard"
+git clone https://github.com/saksham-sammy/PhishGuard.git
+cd PhishGuard
+.\run_demo.ps1
 ```
+*(If PowerShell blocks script execution on a lab PC, run `powershell -ExecutionPolicy Bypass -File .\run_demo.ps1`.)*
 
-### Step 2: Set Up Backend Environment & Dependencies
+### Option B: Manual 2-Terminal Setup
+
+**Terminal 1 — Backend (FastAPI on port 8000):**
 ```powershell
-cd backend
+git clone https://github.com/saksham-sammy/PhishGuard.git
+cd PhishGuard\backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pytest -v                                        # Optional: runs all 63 tests
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-### Step 3: Train the Machine Learning Model
+**Terminal 2 — Frontend (React Vite on port 5173):**
 ```powershell
-python training\train_model.py
-```
-*Trains Logistic Regression and Random Forest classifiers, evaluates performance, and outputs `models/phishguard_model.joblib` and `models/evaluation_metrics.json`.*
-
-### Step 4: Run the Backend Test Suite (56 Tests)
-```powershell
-pytest -v
-```
-
-### Step 5: Start the FastAPI Backend
-```powershell
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-*API is accessible at http://localhost:8000 (Swagger docs at http://localhost:8000/docs).*
-
-### Step 6: Start the React Frontend (in a new terminal window)
-```powershell
-cd ..\frontend
+cd PhishGuard\frontend
 npm install
 npm run dev
 ```
-*Frontend will launch at **http://localhost:5173** with automatic `/api` proxying to the backend.*
+Open **http://localhost:5173** in your browser (Swagger API docs at **http://127.0.0.1:8000/docs**).
 
----
+### Option C: Load the Chromium Manifest V3 Extension
+1. Ensure the FastAPI backend is running on `http://127.0.0.1:8000`.
+2. Open `chrome://extensions` (or `edge://extensions`) and enable **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder inside `PhishGuard`.
 
-## 5. Research Paper & Seminar Report (LaTeX)
-
-For the seminar deliverables:
-- **Research Paper:** Located at `paper/paper.tex`. Formatted in IEEE conference style (`IEEEtran`) with authors: *Kedar Kapse, Ritesh Kumar, Saksham Sharma, Saurabh Singh* (Department of CSE - AI & ML, Pimpri Chinchwad University, Pune).
-- **Seminar Report:** Located at `report/seminar_report.tex`. Formal report layout with Title Page, Certificate, Abstract, Chapters, and References.
-
-Compile either document with `pdflatex`:
+### Option D: Standalone CLI Scanner
 ```powershell
-cd paper
-pdflatex paper.tex
+cd PhishGuard
+.\backend\.venv\Scripts\python.exe main.py "http://accounts.google.com.verify-session.top/login" --verbose
+.\backend\.venv\Scripts\python.exe main.py "https://www.sbi.co.in/web/personal-banking" --format compact
 ```
 
----
-
-## 6. API Quick Reference
-
-| Method | Endpoint | Description |
-|:------:|:---------|:------------|
-| `GET` | `/api/health` | Health check and model readiness status |
-| `POST` | `/api/scan` | Scan URL, extract features, predict risk |
-| `GET` | `/api/model/metrics` | Retrieve model accuracy, F1, and confusion matrix |
-| `GET` | `/api/history` | Retrieve privacy-sanitized scan history |
-| `DELETE` | `/api/history` | Purge all scan history records |
-
-Example scan request using PowerShell:
-```powershell
-$body = @{ url = "http://192.168.1.1/login.php" } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://localhost:8000/api/scan" -Method Post -Body $body -ContentType "application/json"
-```
+*(Note: Re-training from scratch with `python training\train_model.py` is optional because the trained `phishguard_model.joblib` is already included.)*
 
 ---
 
-## 7. Limitations & Responsible Use
+## 5. Research Paper, Report & Seminar Guide
 
-1. **Screening Tool Only:** Model predictions reflect statistical correlations in trained datasets, not a definitive guarantee that a site is harmless or malicious.
-2. **Compromised Trusted Domains:** Legitimate cloud hosting providers (e.g., forms hosted on legitimate sites) may evade lexical-only detection.
-3. **No Network Handshake:** By design, PhishGuard does not inspect remote DOM trees, scripts, or certificates, trading in-depth content analysis for high speed and absolute client safety.
+- **IEEE Conference Paper:** `paper/paper.pdf` (`paper/paper.tex`, `paper/Research_paper_submitted.tex`) — Authors: *Kedar Kapse, Ritesh Kumar, Saksham Sharma, Saurabh Singh* (Dept. of CSE, Pimpri Chinchwad University, Pune).
+- **Technical Seminar Report:** `report/main.pdf` (`report/main.tex`).
+- **Complete A-to-Z Viva & Demo Guide:** [`docs/SEMINAR_A_TO_Z_GUIDE.md`](docs/SEMINAR_A_TO_Z_GUIDE.md).
