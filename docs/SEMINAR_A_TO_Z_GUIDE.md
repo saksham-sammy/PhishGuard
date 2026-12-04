@@ -1,206 +1,205 @@
-# PhishGuard-Stack — Complete A-to-Z Technical Seminar & Viva Guide
+# PhishGuard-Stack — Easy-to-Understand A-to-Z Guide (For You & Your Team)
 
-**Project Title:** *PhishGuard-Stack: Deception-Aware Multi-View URL Feature Engineering and Calibrated Dual-Modal Stacking for Fetch-Free Phishing Detection*  
-**Team (Pimpri Chinchwad University, Pune — Dept. of CSE, School of Engineering & Technology):**  
-**Saksham Sharma** (`saksham.sharma24@pcu.edu.in`) · **Kedar Kapse** (`kedar.kapse24@pcu.edu.in`) · **Ritesh Kumar** (`ritesh.kumar24@pcu.edu.in`) · **Saurabh Singh** (`saurabh.singh24@pcu.edu.in`)  
-**Faculty Guide (acknowledged in paper):** Prof. Dr. Avinash Golande  
-**GitHub Repository:** `https://github.com/saksham-sammy/PhishGuard`
+**Project Name:** PhishGuard-Stack (Fetch-Free Phishing URL Detector)  
+**Team (PCU Pune, B.Tech CSE):** **Saksham Sharma**, **Kedar Kapse**, **Ritesh Kumar**, **Saurabh Singh**  
+**Guide:** Prof. Dr. Avinash Golande  
+**GitHub Link:** `https://github.com/saksham-sammy/PhishGuard`
 
----
-
-## 1. 30-Second Elevator Pitch & What It Does
-
-> *"Sir/Ma'am, **PhishGuard-Stack** is a strictly **fetch-free** phishing URL detection platform. Instead of downloading a suspect webpage—which leaks the user's IP, triggers attacker cloaking, and adds 100+ ms latency—or relying on reactive blacklists that miss zero-day links for hours, our system inspects **only the raw URL string** locally in **12.7 milliseconds**. It extracts **48 engineered lexical, public-suffix, homoglyph brand-spoofing, and KL-divergence features** together with **22,000 character $n$-grams**, fuses **four diverse ML models** through a **domain-disjoint calibrated stacking ensemble**, and explains **why** a link is flagged across a **FastAPI API, React Analyst Console, CLI scanner, and Chrome Manifest V3 extension**."*
-
-### What It Does at Runtime
-1. Takes any candidate URL ($\le 2048$ chars) from the **React Web UI**, **CLI (`main.py`)**, **REST API (`POST /api/scan`)**, or **Chromium MV3 Extension** (`onBeforeNavigate`).
-2. **Never sends a single packet** (no DNS lookup, no TLS handshake, no HTTP GET) to the target URL (**zero-remote-touch invariant**).
-3. Runs an **Authority Gate ($\mathcal{T}$)** that fast-passes verified non-tenant roots (`google.com`, `github.com`, `python.org`) while **blocking shared cloud hosts** (`pages.dev`, `vercel.app`, `blogspot.com`, `web.app`, `trycloudflare.com`) from getting allow-listed.
-4. Extracts **Modal A** (48 tabular features across 4 views) and **Modal B** (sublinear character $3$–$5$-gram TF-IDF vector).
-5. Runs **4 base learners** ($L_2$ Logistic Regression, Balanced Random Forest, Histogram Gradient Boosting, and Character $n$-Gram Linear Margin) and combines them via an **out-of-fold sigmoid meta-stacker** into a calibrated probability $\hat{p} \in [0, 1]$.
-6. Maps $\hat{p}$ into **3 risk bands**—**Low ($<0.45$)**, **Medium ($[0.45, 0.75)$)**, **High ($\ge 0.75$)**—computes **signed feature attributions $\psi_j$** (which features pushed toward phishing vs benign), emits plain-English security warnings, and logs a **privacy-redacted** record (stripping `?query` and `#fragment` OAuth/session tokens, truncating to 80 chars) into **SQLite**.
+> **How to use this guide:** Share this directly with your friends on WhatsApp. Every technical word, formula, and result is explained in **plain, everyday English** with word-for-word scripts so anyone in the group can explain it clearly in front of the invigilators tomorrow.
 
 ---
 
-## 2. Complete Tech Stack & Codebase Map
+## 1. The Whole Project in 30 Seconds (Read This First!)
 
-| Layer | Technologies Used | Key Files in Repo |
-|---|---|---|
-| **Frontend Web Console** | React 18.3, TypeScript 5.7, Vite 6.0, Tailwind CSS 3.4, Lucide React | `frontend/src/App.tsx`, `pages/` (`ScannerPage`, `DashboardPage`, `HistoryPage`, `AboutPage`), `services/api.ts` |
-| **Backend REST API** | Python (3.14), FastAPI 0.115.5, Pydantic 2.10, Uvicorn 0.32 | `backend/app/main.py`, `backend/app/api/routes.py`, `backend/app/schemas/schemas.py` |
-| **Feature & ML Engine** | scikit-learn, NumPy, pandas, joblib | `backend/app/ml/feature_extractor.py`, `backend/app/ml/ensemble.py`, `backend/app/ml/model_service.py` |
-| **Training & Benchmarking** | `StratifiedGroupKFold`, McNemar's test, 1,000-bootstrap CIs, Brier/ECE | `backend/training/train_model.py`, `dataset_loader.py`, `evaluate_model.py` |
-| **Database (Audit Store)** | SQLite3 with parameterized queries (`?` placeholders) | `backend/app/database/db.py` (`scan_history` table) |
-| **Browser Extension** | Chromium Manifest V3 (`webNavigation`, Service Worker, Content Script) | `extension/manifest.json`, `background.js`, `content.js`, `blocked.html`, `popup.html` |
-| **CLI Tool** | Python `argparse` (`text`, `json`, `compact`, `--verbose`) | `main.py` |
-| **Automated Tests** | `pytest` 8.3.4 + FastAPI `TestClient` (`httpx`) — **63 tests** | `backend/tests/` |
-| **Research & Report** | LaTeX (`IEEEtran`, TikZ, PGFPlots), PCU Seminar Report | `paper/paper.pdf` (`paper.tex`, `Research_paper_submitted.tex`), `report/main.pdf` (`main.tex`) |
+Imagine someone sends you a shady link like `http://accounts.google.com.verify-session.top/login`.
 
-### API Endpoints (`backend/app/api/routes.py`)
-- `GET /api/health` — Returns `{ status: "ok", model_ready: true, version }`.
-- `POST /api/scan` — Scans a URL ($\le 2048$ chars), returns `predicted_class`, `probability`, `risk_category`, `base_model_scores`, `feature_attributions`, `warnings`, `explanation`, and saves redacted entry to SQLite.
-- `GET /api/model/metrics` — Serves `backend/models/evaluation_metrics.json` (used by React Dashboard & About comparison tables).
-- `GET /api/history` / `DELETE /api/history` — Fetches up to 200 sanitized scan logs or clears them.
+* **Old way 1 (Blacklists like Google Safe Browsing):** Waits hours for someone to report the bad link first. New scams slip through.
+* **Old way 2 (Page Scrapers):** Actually *opens* the website in the background to check its HTML or take a screenshot. **Danger:** opening a hacker's site leaks your IP address, can trigger drive-by downloads, and adds 100+ ms delay.
+
+**What PhishGuard-Stack does instead:**
+It **NEVER opens or visits the link**. Not even a DNS lookup or HTTP request!  
+Instead, it reads **only the URL text itself** locally on your machine in **12.7 milliseconds**, checks **48 security clues + 3–5 letter word chunks**, runs **4 AI models + 1 Head Judge**, and gives:
+1. A **0% to 100% danger score ($\hat{p}$)** split into **Green / Yellow / Red**.
+2. **Plain-English reasons** explaining *why* the link looks safe or dangerous.
+3. Works in **4 places**: Web Dashboard (React), Chrome Extension, Terminal CLI, and REST API.
 
 ---
 
-## 3. How It Runs End-to-End (5-Stage Pipeline)
+## 2. How It Works Step-by-Step (5 Simple Stages)
 
-1. **Stage 1 — Client Entry Layer:**
-   - **Chrome MV3 Extension (`extension/background.js`):** Listens on `chrome.webNavigation.onBeforeNavigate`. Because MV3 cannot pause the network stack synchronously while waiting on `fetch()`, it uses a **two-stage guard**:
-     - *Fast-path (<0.2 ms inline JS):* Immediately redirects obvious raw-IP logins, `userinfo@` tricks, or multi-lure deceptive links to `blocked.html` before any connection completes.
-     - *Async escalation (~14 ms local round-trip):* Sends remaining URLs to `POST http://localhost:8000/api/scan`; if `probability >= 0.75`, redirects the active tab to `blocked.html` (with a per-domain session override option).
-   - **React Console / CLI / API:** Submits URLs directly to the FastAPI backend (or `model_service.py` locally in CLI mode).
+Think of a URL going through **5 checkpoints**:
 
-2. **Stage 2 — Zero-Fetch Canonicalizer & Authority Gate ($\mathcal{T}$):**
-   - Validates length $\le 2048$ and parses scheme, host (lowercased, port-stripped), path, query, fragment via RFC 3986 (`urllib.parse.urlparse`).
-   - Splits host with the **multi-label Public Suffix (`eTLD+1`) parser** so `.co.in`, `.ac.in`, `.co.uk`, etc., are not miscounted as deep subdomains.
-   - **Authority Gate ($\mathcal{T}$):** Rejects allow-listing if the host ends with any **shared cloud / free-hosting / dynamic-DNS suffix** ($\mathcal{H}_{\text{shared}}$, e.g. `pages.dev`, `web.app`, `vercel.app`, `blogspot.com`, `trycloudflare.com`), or contains raw IP / `@`. Only verified non-tenant corporate/academic roots ($\mathcal{T}_{\text{root}}$, e.g. `google.com`, `github.com`, `ieee.org`) receive $p \leftarrow 0$.
+### Checkpoint 1: Where the URL Comes From
+* **React Web Dashboard:** User pastes a URL and sees the score, chart, and explanation.
+* **Chrome Extension (Manifest V3):** Watches before a tab opens:
+  * *Step A (<0.2 ms instant JS check):* Instantly blocks obvious traps (like raw IP addresses `http://192.168.1.100/login` or `@` redirect tricks) *before* the browser even connects.
+  * *Step B (~14 ms local AI check):* Sends other URLs to our FastAPI server; if danger $\ge 75\%$, redirects the tab to our warning page (`blocked.html`).
+* **Terminal CLI (`main.py`):** Scans URLs directly from PowerShell.
 
-3. **Stage 3 — Dual-Modal Feature Extraction ($\Phi$ + $\mathcal{G}_{\text{char}}$):**
-   - **Modal A ($\Phi(u) \in \mathbb{R}^{48}$):** Deterministic 48 features across Views I–IV (`extract_features()`).
-   - **Modal B ($\boldsymbol{\xi}(u) \in \mathbb{R}^{22,000}$):** Sublinear TF-IDF over lowercased URL character $n$-grams ($n \in \{3, 4, 5\}$, `min_df=3`).
+### Checkpoint 2: Smart VIP Gate ($\mathcal{T}$)
+* Checks if the website is a verified official site (like `google.com`, `github.com`, `python.org`) — if yes, gives it a fast pass (`0%` danger) so long search links aren't falsely flagged.
+* **Smart Catch:** Free cloud sites like `pages.dev`, `vercel.app`, `web.app`, `blogspot.com` are **blocked from getting a VIP pass**, because scammers host free fake login pages on them (example: `microsoft-office365-auth.pages.dev`).
 
-4. **Stage 4 — PhishGuard-Stack Inference ($\mathcal{M} \to \mathcal{C}$):**
-   - Tabular learners ($L_2$ Logistic Regression, Balanced Random Forest with 200 trees max depth 24, Histogram Gradient Boosting) run on Modal A; Linear Margin classifier runs on Modal B.
-   - Their 4 predicted probabilities + 4 clipped log-odds + epistemic disagreement $\sigma_{\text{dis}}$ form a 9-D meta-vector fed into the **domain-disjoint OOF sigmoid meta-stacker**.
+### Checkpoint 3: Two Pairs of Eyes Look at the URL
+* **Eye 1 — 48 Hand-Crafted Clues ($\Phi$, "Modal A"):** Checks 48 specific things (length, dots, real domain vs fake subdomain, look-alike brand names, random gibberish letters).
+* **Eye 2 — Character $n$-Gram Scanner ($\mathcal{G}_{\text{char}}$, "Modal B"):** Chops the URL into tiny **3-, 4-, and 5-letter chunks** (e.g., `"login"` $\to$ `"log"`, `"ogi"`, `"gin"`) and scores up to **22,000 chunks** using TF-IDF (giving extra points to scam patterns like `wp-`, `.tk`, `verif`, `scr?`).
+* *Why use two eyes?* Eye 1 catches smart brand tricks; Eye 2 catches sneaky scam text fragments automatically.
 
-5. **Stage 5 — Explainable Triage & Redacted Audit ($\Psi$ + SQLite):**
-   - **3-Band Operational Triage:**
-     - **Low Risk ($p < 0.45$):** Allow normally.
-     - **Medium Risk ($0.45 \le p < 0.75$):** Advisory warning / candidate for future isolated sandbox inspection.
-     - **High Risk ($p \ge 0.75$):** Hard interstitial block (`blocked.html`).
-   - **Attribution Engine ($\Psi$):** Computes $\psi_j(\mathbf{x})$ for each of the 48 features to show *why* the URL was flagged in plain English.
-   - **Privacy-Preserving Audit:** Strips `?query` and `#fragment` before saving to `scan_history` via parameterized SQL (`INSERT ... VALUES (?, ?, ?, ?, ?)`).
+### Checkpoint 4: 4 AI Judges + 1 Head Judge
+Four different AI models look at those clues and vote:
+1. **$L_2$ Logistic Regression:** Simple weighted math judge on the 48 clues (*$L_2$* is just a "don't overreact to any single clue" safety brake).
+2. **Balanced Random Forest:** 200 decision trees voting on the 48 clues.
+3. **Histogram Gradient Boosting (HGB):** 260 smart trees where each tree fixes the previous tree's mistakes on the 48 clues.
+4. **Character $n$-Gram Linear Model:** Votes purely on the 22,000 letter chunks.
+
+Then **1 Head Judge (Out-of-Fold Sigmoid Meta-Stacker, $\mathcal{C}$)** takes all 4 votes (plus how much the 4 judges disagree) and turns them into **one honest final score $\hat{p}$** between `0.0` and `1.0`.
+
+### Checkpoint 5: Traffic-Light Decision, Explanation & Safe History
+* **Green — Low Risk ($\hat{p} < 0.45$, under 45%):** Safe, allow normally.
+* **Yellow — Medium Risk ($0.45 \le \hat{p} < 0.75$, 45%–75%):** Show caution banner (avoids blocking weird-looking real websites).
+* **Red — High Risk ($\hat{p} \ge 0.75$, 75%+):** Hard block (`blocked.html` in Chrome).
+* **Why Flagged ($\Psi$):** Compares this URL's 48 clues against an "average safe website" and lists which clues pushed the score up or down.
+* **Privacy-Safe SQLite Log (`db.py`):** Before saving to history, strips everything after `?` and `#` (so secret OAuth tokens/passwords in links are never saved) and cuts display URLs to 80 characters.
 
 ---
 
-## 4. All Mathematical Formulas (Paper Section IV — Explained Simply)
+## 3. Complete Tech Stack (What Every Tool Does in 1 Line)
 
-### (1) Formal 7-Tuple Machine
+| Part | Tool / Library | What It Does (Plain English) | File Location |
+|---|---|---|---|
+| **Web UI** | **React 18 + TypeScript + Vite + Tailwind CSS** | Builds the dark-theme scanner dashboard, metrics charts, and history table | `frontend/src/` |
+| **Backend API** | **Python 3.14 + FastAPI + Pydantic + Uvicorn** | Runs the local web server on port `8000`, validates URLs ($\le 2048$ chars), returns JSON | `backend/app/main.py`, `api/routes.py` |
+| **AI / ML** | **scikit-learn, NumPy, pandas, joblib** | `pandas` reads CSVs, `NumPy` does fast math, `scikit-learn` trains/runs the 4 models, `joblib` saves the trained brain (`phishguard_model.joblib`) | `backend/app/ml/` |
+| **Database** | **SQLite3 (`?` placeholders)** | Lightweight local database file storing scan history; `?` placeholders block SQL-injection attacks | `backend/app/database/db.py` |
+| **Browser Shield** | **Chrome Manifest V3 Extension** | Watches tabs before they load and blocks dangerous links automatically | `extension/` |
+| **CLI Tool** | **Python `main.py`** | Lets you scan URLs fast from PowerShell (`text`, `json`, `compact`) | `main.py` |
+| **Testing** | **pytest + TestClient (`httpx`)** | **63 automated tests** checking features, API routes, and privacy redaction | `backend/tests/` |
+| **Benchmark Proofs** | **`StratifiedGroupKFold`, McNemar's test, Bootstrap CI, Brier/ECE** | Anti-cheating dataset split + statistical proof that our score isn't luck (explained in Sec. 5) | `backend/training/train_model.py` |
+| **Docs & Paper** | **LaTeX (`IEEEtran`)** | Research paper (`paper/paper.pdf`) and PCU seminar report (`report/main.pdf`) | `paper/`, `report/` |
+
+### API Endpoints (If Invigilators Ask)
+* `GET /api/health` — Checks if server & AI model are loaded (`model_ready: true`).
+* `POST /api/scan` — Scans a URL and returns probability, risk band, warnings, and feature attributions.
+* `GET /api/model/metrics` — Returns saved accuracy, F1, ROC-AUC, and confusion matrix for the dashboard.
+* `GET /api/history` & `DELETE /api/history` — Shows or clears the redacted scan history.
+
+---
+
+## 4. Every Math Formula Explained Simply (No Scary Jargon!)
+
+### Formula 1: The Whole System in 1 Line
 $$\mathcal{S} = \langle \mathcal{U},\, \mathcal{T},\, \Phi,\, \mathcal{G}_{\text{char}},\, \mathcal{M},\, \mathcal{C},\, \Psi \rangle$$
-- $\mathcal{U} \subseteq \Sigma^{\le 2048}$: bounded candidate URI string space.
-- $\mathcal{T}: \mathcal{U} \to \{0,1\}$: shared-host-aware authority predicate.
-- $\Phi: \mathcal{U} \to \mathbb{R}^{48}$: 4-view deterministic tabular feature extractor ($[\Phi_{\text{I}} \| \Phi_{\text{II}} \| \Phi_{\text{III}} \| \Phi_{\text{IV}}]^\top$).
-- $\mathcal{G}_{\text{char}}: \mathcal{U} \to \mathbb{R}^{V}$: sublinear character $n$-gram TF-IDF extractor ($V \le 22{,}000$).
-- $\mathcal{M} = \{f_{\text{LR}}, f_{\text{RF}}, f_{\text{HGB}}, f_{\text{char}}\}$: 4 heterogeneous base learners.
-- $\mathcal{C}: [0,1]^4 \to [0,1]$: domain-disjoint out-of-fold sigmoid meta-stacker.
-- $\Psi: \mathbb{R}^{48} \to \mathbb{R}^{48}$: benign-centroid signed attribution explainer.
+* **In simple words:** Input URL ($\mathcal{U}$) $\to$ VIP Gate ($\mathcal{T}$) $\to$ 48 Clues ($\Phi$) + 22,000 Letter Chunks ($\mathcal{G}_{\text{char}}$) $\to$ 4 AI Judges ($\mathcal{M}$) $\to$ 1 Head Judge ($\mathcal{C}$) $\to$ Plain-English Reason ($\Psi$).
 
-### (2) Public-Suffix-Aware `eTLD+1` Decomposition (View II)
-Given dot-separated host labels $(l_1, l_2, \dots, l_k)$ and 52 two-level public suffixes $\mathcal{E}_2$ (e.g., `co.in`, `ac.in`, `gov.in`, `co.uk`):
-$$(h_{\text{sub}}, h_{\text{sld}}, h_{\text{tld}}) = \begin{cases} (l_{1..k-3},\, l_{k-2},\, l_{k-1}.l_k), & k \ge 3,\; l_{k-1}.l_k \in \mathcal{E}_2 \\ (l_{1..k-2},\, l_{k-1},\, l_k), & k \ge 2,\; l_{k-1}.l_k \notin \mathcal{E}_2 \end{cases}$$
-- **Why it matters:** For `www.sbi.co.in`, naive dot splitting thinks `co` is the domain and `sbi` is a suspicious extra subdomain. With $\mathcal{E}_2$, `h_tld = co.in`, `h_sld = sbi`, `h_sub = www`!
-- **Canonical Registrable Domain:** $g(u) = h_{\text{sld}}.h_{\text{tld}}$ (or tenant-qualified $l_{k_{\text{sub}}}.h_{\text{sld}}.h_{\text{tld}}$ on shared hosting $\mathcal{H}_{\text{shared}}$).
+### Formula 2: Smart Domain Splitter (`eTLD+1`)
+$$(h_{\text{sub}}, h_{\text{sld}}, h_{\text{tld}}) = \begin{cases} (l_{1..k-3},\, l_{k-2},\, l_{k-1}.l_k), & \text{if ending is in 52 known 2-part endings like } \texttt{.co.in} \\ (l_{1..k-2},\, l_{k-1},\, l_k), & \text{otherwise (normal ending like } \texttt{.com}\text{)} \end{cases}$$
+* **In simple words:** Old tools split on every dot, so they thought `www.sbi.co.in` had a weird extra domain `co`! Our splitter knows 52 country endings like `.co.in`, `.ac.in`, `.co.uk`, so it cleanly sees `sbi` is the real owner and `co.in` is the ending.
 
-### (3) Homoglyph Visual Similarity $\kappa(t, b)$ (View III)
-Let $\Gamma(t)$ be the homoglyph-canonicalized projections of token $t$ (`0` $\to$ `o`, `1` $\to$ `l`/`i`, `3` $\to$ `e`, `4` $\to$ `a`, `5` $\to$ `s`, `rn` $\to$ `m`, `vv` $\to$ `w`) and $\mathcal{B}$ be 48 target brands:
-$$\kappa(t, b) = \max_{v \in \Gamma(t)} \begin{cases} 1.00, & t = b \\ 0.96, & t \neq b \land v = b \\ 1 - \dfrac{d_{\text{lev}}(v, b)}{\max(|v|, |b|)}, & d_{\text{lev}}(v, b) \le \delta(|v|, |b|) \\ 0, & \text{otherwise} \end{cases}$$
-where Levenshtein gate $\delta(\ell_1,\ell_2) = 2$ if $\min(\ell_1,\ell_2) \ge 8$, $1$ if $5 \le \min(\ell_1,\ell_2) < 8$, and $0$ otherwise (prevents short false positives like `apply` $\leftrightarrow$ `apple`).
+### Formula 3: Look-Alike Letter Catcher ($\kappa$) & Brand Spoof Score ($\Delta_{\text{brand}}$)
+$$\kappa(t, b) = \max_{v \in \Gamma(t)} \begin{cases} 1.00, & \text{exact match } (t = b) \\ 0.96, & \text{homoglyph match after fixing } \texttt{0}\to\texttt{o}, \texttt{1}\to\texttt{l/i}, \texttt{rn}\to\texttt{m} \\ 1 - \dfrac{d_{\text{lev}}(v, b)}{\max(|v|, |b|)}, & \text{typo within length-gated distance } \delta \\ 0, & \text{otherwise} \end{cases}$$
+$$\Delta_{\text{brand}}(u) = \max_{\substack{b \in \mathcal{B} \\ \text{real owner } \tilde{o}(u) \notin \Omega(b)}} \max\!\left(\max_{t \in \text{host}} \kappa(t,b),\; 0.90 \max_{t \in \text{path, }\kappa\ge 0.96} \kappa(t,b)\right)$$
+* **In simple words:** Checks if a big brand name (from our list of 48 brands $\mathcal{B}$, like `google`, `paypal`, `sbi`, `microsoft`) appears in the URL **when that brand does NOT actually own the domain** (and isn't one of its official sibling domains $\Omega(b)$ like `youtube`/`gmail` for Google). Also fixes fake look-alike letters (`paypa1` $\to$ `paypal`) and small typos (`d_lev` = number of letter edits), with a length rule $\delta$ so ordinary short words like `apply` don't trigger `apple`.
+* **Real example:**
+  * `accounts.google.com`: Real owner is `google` $\implies \Delta_{\text{brand}} = 0$ (Safe!).
+  * `accounts.google.com.verify-session.top`: Real owner is `verify-session` (NOT Google!) $\implies \Delta_{\text{brand}} = 1.00$ (Caught at `99.98%`!).
 
-### (4) Brand-Domain Spoofing Divergence $\Delta_{\text{brand}}(u)$ & Typosquatting $\tau_{\text{typo}}$ (View III)
-Define effective owner $\tilde{o}(u) = \varnothing$ if $h \in \mathcal{H}_{\text{shared}}$ else $h_{\text{sld}}$, and authorized sibling set $\Omega(b)$ (e.g., $\Omega(\text{google}) = \{\text{google}, \text{googleapis}, \text{gstatic}, \text{youtube}, \text{gmail}\}$):
-$$\Delta_{\text{brand}}(u) = \max_{\substack{b \in \mathcal{B} \\ \tilde{o}(u) \notin \Omega(b)}} \max\!\left(\max_{t \in \mathcal{W}_{\text{host}}} \kappa(t,b),\; \gamma \max_{t \in \mathcal{W}_{\text{path}}} \mathbb{I}[\kappa(t,b) \ge 0.96]\kappa(t,b)\right), \quad \gamma = 0.90$$
-$$\tau_{\text{typo}}(h_{\text{sld}}) = \max_{\substack{b \in \mathcal{B},\; \tilde{o}(u) \notin \Omega(b) \\ c \in \{h_{\text{sld}},\, h_{\text{sld}}^-\} \,:\, c \neq b \lor \text{`-'}\in h_{\text{sld}}}} \kappa(c, b)$$
-- **Example:** `accounts.google.com` $\implies h_{\text{sld}}=\text{google} \in \Omega(\text{google}) \implies \Delta_{\text{brand}} = 0$.  
-  `accounts.google.com.verify-session.top` $\implies h_{\text{sld}}=\text{verify-session} \notin \Omega(\text{google}) \implies \Delta_{\text{brand}} = 1.00$!
+### Formula 4: SLD Typosquatting Proximity ($\tau_{\text{typo}}$)
+$$\tau_{\text{typo}}(h_{\text{sld}}) = \max_{\substack{b \in \mathcal{B},\; \tilde{o}(u) \notin \Omega(b) \\ c \in \{h_{\text{sld}},\, h_{\text{sld}}^-\}}} \kappa(c, b)$$
+* **In simple words:** Specifically checks the *main domain name itself* (even after removing hyphens like `pay-pal.com` $\to$ `paypal`) for typosquatting against 48 major brands.
 
-### (5) Dirichlet-Smoothed KL-Divergence & Morphology (View IV)
-To detect random/DGA hostnames without penalizing short 3-letter domains (like `sbi` or `ibm`), we apply a Dirichlet prior ($\alpha = 5.0$) centered on benign character prior $Q$ over $\mathcal{A}_{36}$ (`a-z`, `0-9`):
-$$\tilde{P}_h(a) = \frac{c_a + \alpha Q(a)}{n + \alpha}, \qquad D_{\text{KL}}\!\left(\tilde{P}_h \,\middle\|\, Q\right) = \sum_{a \in \mathcal{A}_{36}} \tilde{P}_h(a) \log_2 \frac{\tilde{P}_h(a)}{Q(a)}$$
-Plus **Path Shannon Entropy** $H(p) = -\sum_c \hat{p}(c)\log_2 \hat{p}(c)$ and **Character-Class Transition Rate**:
-$$\rho_{\text{switch}}(h) = \frac{1}{\max(|h|-1, 1)} \sum_{i=1}^{|h|-1} \mathbb{I}[\pi(h_i) \neq \pi(h_{i+1})], \quad \pi: \Sigma \to \{\text{alpha}, \text{digit}, \text{symbol}\}$$
+### Formula 5: Gibberish / Random Name Detector ($D_{\text{KL}}$ & $\rho_{\text{switch}}$)
+$$\tilde{P}_h(a) = \frac{c_a + 5.0 \cdot Q(a)}{n + 5.0}, \qquad D_{\text{KL}}(\tilde{P}_h \,\|\, Q) = \sum_{a \in \mathcal{A}_{36}} \tilde{P}_h(a) \log_2 \frac{\tilde{P}_h(a)}{Q(a)}$$
+$$\rho_{\text{switch}}(h) = \frac{\text{number of letter}\leftrightarrow\text{digit}\leftrightarrow\text{symbol switches}}{\max(|h|-1, 1)}, \qquad H(p) = -\sum_c \hat{p}(c)\log_2 \hat{p}(c)$$
+* **In simple words:** $D_{\text{KL}}$ measures how much a domain's letter pattern differs from normal English websites ($Q$). Adding `5.0` (*Dirichlet smoothing*) prevents short real domains like `sbi` or `ibm` from getting falsely penalized, while long gibberish scam domains like `x8k2q9z-auth` get a huge score. $\rho_{\text{switch}}$ counts how often characters flip between letters, numbers, and symbols; $H(p)$ is Shannon entropy (randomness of the URL path).
 
-### (6) Sublinear Character $n$-Gram TF-IDF (Modal B)
-For character $n$-grams ($n \in \{3,4,5\}$, $V \le 22{,}000$):
+### Formula 6: Character Chunk Scoring (Sublinear TF-IDF)
 $$\xi_t(u) = \left(1 + \ln \text{tf}(t, u)\right) \cdot \ln\!\left(\frac{1 + N_{\text{tr}}}{1 + \text{df}(t)} + 1\right), \quad \|\boldsymbol{\xi}(u)\|_2 = 1$$
+* **In simple words:** Scores each 3–5 letter chunk by how often it appears in this URL ($\text{tf}$), boosted if that chunk is rare across normal URLs (low $\text{df}$).
 
-### (7) Domain-Disjoint OOF Sigmoid Meta-Stacking
-Base learners emit $\mathbf{p} = [p_{\text{LR}}, p_{\text{RF}}, p_{\text{HGB}}, p_{\text{char}}]^\top$ strictly **out-of-fold** across $K=5$ domain-disjoint folds. Convert to clipped log-odds $\ell(p) = \ln(\tilde{p}/(1-\tilde{p}))$ and compute epistemic dispersion $\sigma_{\text{dis}}(u) = \sqrt{\frac{1}{4}\sum_{m=1}^4 (p_m - \bar{p})^2}$. The 9-D meta-vector $\mathbf{z}(u) = [\mathbf{p}^\top, \ell(\mathbf{p})^\top, \sigma_{\text{dis}}]^\top$ feeds an $L_2$ logistic meta-learner:
-$$\hat{p}(y=1 \mid u) = \sigma\!\left(\boldsymbol{\beta}^\top \mathbf{z}(u) + \beta_0\right) = \frac{1}{1 + e^{-(\boldsymbol{\beta}^\top \mathbf{z}(u) + \beta_0)}}$$
+### Formula 7: Head Judge Formula (Meta-Stacker $\mathcal{C}$)
+$$\hat{p}(y=1 \mid u) = \frac{1}{1 + e^{-(\boldsymbol{\beta}^\top \mathbf{z}(u) + \beta_0)}}, \quad \mathbf{z}(u) = [\mathbf{p}^\top,\, \ell(\mathbf{p})^\top,\, \sigma_{\text{dis}}]^\top$$
+* **In simple words:** Takes the 4 judges' scores ($\mathbf{p}$), stretches extreme scores near 0% or 100% using log-odds ($\ell(p) = \ln(\frac{p}{1-p})$), checks how much the 4 judges disagree ($\sigma_{\text{dis}}$), takes a weighted sum, and squashes it into an honest final probability between `0` and `1` using the sigmoid function.
 
-### (8) Fast Benign-Centroid Signed Feature Attribution ($\Psi$)
+### Formula 8: Why-Flagged Explainer ($\Psi$)
 $$\psi_j(\mathbf{x}) = \left(0.45\,\tilde{w}_j^{\text{LR}} + 0.55\,\tilde{g}_j^{\text{RF}} s_j\right) \cdot \text{clip}\!\left(\frac{x_j - \mu_j^{(0)}}{\sigma_j}, -6, 6\right)$$
-where $\psi_j > 0$ pushes toward phishing and $\psi_j < 0$ pushes toward legitimate, running in $\mathcal{O}(1)$ without slow Shapley sampling.
+* **In simple words:** Checks how far each clue $x_j$ is from an average safe website ($\mu_j^{(0)}$), multiplies by how important that clue is to Logistic Regression and Random Forest, and tells you whether that clue pushed the link toward **phishing ($+$)** or **safe ($-$)**—in less than 1 ms (no slow SHAP needed).
 
-### (9) Calibration & Paired Statistical Significance Metrics
-- **Brier Score:** $\text{BS} = \frac{1}{N}\sum_{i=1}^N (\hat{p}_i - y_i)^2$ (lower is better; ours = **0.0494**).
-- **Expected Calibration Error (ECE):** 10-bin weighted gap between predicted confidence and actual phishing fraction (ours = **0.0188**).
-- **Continuity-Corrected McNemar's Test:** $\chi^2_{\text{cc}} = \frac{(|n_{10} - n_{01}| - 1)^2}{n_{10} + n_{01}}$ on identical test instances.
-- **Complexity:** Worst-case $\mathcal{O}(1)$ per URL with respect to corpus size $N$ (string bounded $|u| \le 2048$, 48 fixed brands with banded DP width $\le 5$, 460 bounded trees). Median latency = **12.72 ms** (p95 = **18.31 ms**).
+### Formula 9: Proof Metrics (How We Prove Our Results Are Real)
+* **Brier Score** $= \frac{1}{N}\sum(\hat{p}_i - y_i)^2$ & **ECE**: Measures if `80%` predicted risk actually means ~80% of those URLs are phishing (**lower is better**; ours = `0.0494` Brier, `0.0188` ECE).
+* **McNemar's Test** $\chi^2_{\text{cc}} = \frac{(|n_{10} - n_{01}| - 1)^2}{n_{10} + n_{01}}$: Counts only the URLs where our model was right and the old model was wrong ($n_{10}$) vs vice versa ($n_{01}$), proving our win is statistically real ($p < 10^{-15}$).
 
 ---
 
-## 5. Reference Papers Used & Exact Changes / Updates We Made
+## 5. Reference Papers & What We Changed / Upgraded
 
-### Previous Literature Surveyed (Paper Table I & Section II)
-1. **Sheng et al. (2009)** — Showed blacklists (Google Safe Browsing, PhishTank) miss zero-day campaigns during initial hours.
-2. **Garera et al. (2007)** — 8 lexical cues + Logistic Regression (**70.38%** on our domain-disjoint split); misses HTTPS & compound spoofs.
-3. **Ma et al. (2009)** — Sparse bag-of-tokens + WHOIS/ASN lookups; not fetch-free and uncalibrated.
-4. **Xiang et al. (CANTINA+, 2011) / Prasad & Chandra (PhiUSIIL, 2024)** — High accuracy via DOM/HTML/WHOIS fetching, but leaks defender IP, vulnerable to cloaking, high latency.
-5. **Marchal et al. (Off-the-Hook, 2017) & Abdelnabi et al. (VisualPhishNet, 2020)** — Client-side / visual logo matching; requires page rendering/screenshots.
-6. **Feroz & Mengel (2015)** — 15 structural counts + RF (**84.95%** on our split); penalizes long legitimate doc URLs.
-7. **Verma & Dyer (2015)** — Character-distribution Kolmogorov–Smirnov divergence; we advance this using **Dirichlet-smoothed KL-divergence** so short domains aren't penalized.
-8. **Bahnsen et al. (2017) & Le et al. (URLNet, 2018)** — Deep RNN/CNN over URL characters; black-box, uncalibrated, lacks brand-ownership rules.
-9. **Sahingoz et al. (2019, Ebbu2017)** — NLP tokens + RF; 2017 dataset had severe HTTP/HTTPS skew and naive dot splitting (**87.18%** on our split).
-10. **Hannousse & Yahiouche (2021)** — Peer-reviewed balanced benchmark (**11,429 unique URLs across 7,188 domains**, realistic HTTPS in both classes: 44.5% legit vs 33.3% phish) — used as our primary domain-disjoint benchmark.
+### Previous Papers We Compared Against
+1. **Sheng et al. (2009):** Proved reactive blacklists miss phishing links for hours at launch.
+2. **Garera et al. (2007):** Only 8 simple URL clues + Logistic Regression (**70.38%** on our test). Misses modern HTTPS scams.
+3. **Ma et al. (2009):** Needed live WHOIS/DNS lookups (not truly fetch-free).
+4. **CANTINA+ (Xiang 2011) & PhiUSIIL (Prasad & Chandra 2024):** High accuracy, **but** they download the target webpage's HTML/WHOIS (leaks your IP, triggers cloaking, slow).
+5. **VisualPhishNet (Abdelnabi 2020):** Compares page screenshots (requires opening the site).
+6. **Feroz & Mengel (2015):** 15 count/length clues + Random Forest (**84.95%** on our test); falsely flags long benign tech/docs links.
+7. **Verma & Dyer (2015):** Used character-distribution KS-divergence; we improved this with **Dirichlet-smoothed KL-divergence** so short domain names aren't penalized.
+8. **URLNet (Le et al. 2018):** Deep CNN on URL text—black-box (no explanation), uncalibrated, no brand-ownership rules.
+9. **Sahingoz et al. (2019, Ebbu2017):** 24-feature style Random Forest (**87.18%** on our test); old 2017 data had huge HTTP vs HTTPS bias and naive dot-splitting.
+10. **Hannousse & Yahiouche (2021):** Clean, balanced real-world dataset (**11,429 unique URLs across 7,188 websites**, with realistic HTTPS in both classes: 44.5% safe, 33.3% phish)—used as our main benchmark.
 
-### Exact Upgrades: PhishGuard-v1 (24f) $\to$ PhishGuard-Stack
-- **Removed synthetic URL generators** and enforced **strict `StratifiedGroupKFold` by registrable domain** ($|\mathcal{G}_{\text{train}} \cap \mathcal{G}_{\text{test}}| = 0$).
-- **Expanded 24 features $\to$ 48 features (4 views) + 22,000 character $n$-grams** (`A0` 76.25% $\to$ `A1` 86.79% $\to$ `A4` 86.00%/0.9542 AUC $\to$ `A5` Tabular Stack 89.50% $\to$ `A6` Dual-Modal Stack **93.00%**).
-- **Results Gain (Held-out $N=2{,}286$):**
-  - Accuracy: **87.18% $\to$ 93.00%** (**+5.82 pts**; 5-fold CV mean **$92.69\% \pm 0.40\%$**)
-  - Recall: **88.01% $\to$ 94.14%** | F1: **0.8729 $\to$ 0.9308** | ROC-AUC: **0.9359 $\to$ 0.9833**
-  - False Positives cut by **40.4%** (**156 $\to$ 93**, FPR **13.65% $\to$ 8.14%**)
-  - Calibration: Brier **0.1026 $\to$ 0.0494**, ECE **0.0811 $\to$ 0.0188**
-  - Statistical Significance: McNemar $\chi^2_{\text{cc}} = 64.77, p < 10^{-15}$ vs v1; $p < 10^{-7}$ vs HistGradientBoosting.
-  - Zero-shot Ebbu2017 ($10{,}000$ unseen URLs): **84.57% $\to$ 92.25%** (**+7.68 pts**, FPR halved 22.42% $\to$ 10.60%).
-  - Live 2026 OpenPhish (300 active URLs, 53.3% HTTPS): **90.33%** zero-day recall.
+### Exact Upgrades From PhishGuard-v1 (24 Features) $\to$ PhishGuard-Stack
+1. **Anti-Cheating Domain Split (`StratifiedGroupKFold`):** Zero domain overlap between train and test (`1,436` totally unseen websites in test). Many papers claiming "99%" accidentally put the same domain in both train and test!
+2. **Doubled Clues (24 $\to$ 48) + Added 22,000 Letter Chunks:** Added public-suffix splitting, homoglyph brand spoofing, shared-cloud blocking, and KL-divergence, plus character $n$-grams.
+3. **4-Model Stack + Calibration:** Upgraded single Random Forest to 4 diverse models + OOF sigmoid head judge.
+
+| Model / Version | Accuracy | Recall | ROC-AUC | False Positives | Brier Error ($\downarrow$) |
+|---|---|---|---|---|---|
+| Garera et al. (8 clues) | 70.38% | 54.42% | 0.7385 | 156 | 0.1967 |
+| Feroz & Mengel (15 clues) | 84.95% | 86.61% | 0.9184 | 191 | 0.1120 |
+| **PhishGuard-v1 / Sahingoz (24f RF)** | **87.18%** | **88.01%** | **0.9359** | **156** | **0.1026** |
+| **PhishGuard-Stack (Ours, 48f + $n$-grams)** | **93.00%** | **94.14%** | **0.9833** | **93 (-40.4%)** | **0.0494** |
+
+* **5-Fold Consistency:** **$92.69\% \pm 0.40\%$** across 5 unseen website groups (proves it wasn't one lucky split).
+* **Zero-Shot on Unseen Ebbu2017 ($10{,}000$ URLs, no retraining):** **92.25%** (+7.68% better than v1, cut false alarms in half).
+* **Zero-Shot on Live 2026 OpenPhish ($300$ real active attacks, 53.3% HTTPS):** Caught **90.33%** ($271/300$) at **12.72 ms** speed.
 
 ---
 
 ## 6. Limitations & How We Overcame Them
 
-### A. Limitations in Earlier Systems That We Overcame
-| Earlier Limitation | How PhishGuard-Stack Overcame It |
-|---|---|
-| **Domain-memorization leakage** (99%+ fake accuracy on random splits) | Strict `StratifiedGroupKFold` grouped by `eTLD+1` registrable domain (0 domain overlap). |
-| **Naive dot-splitting on `.co.in`, `.ac.in`** | 52-suffix multi-label eTLD+1 splitter (`www.sbi.co.in`: v1 flagged at `0.5194`, Stack passes at `0.2211`). |
-| **HTTPS bias** (treating HTTPS = safe) | `https` dropped to feature rank 31 (`0.0104` weight); catches 90.33% of live 2026 OpenPhish (53.3% HTTPS). |
-| **Blindness to subdomain brand cloaking** | Brand-domain spoofing divergence $\Delta_{\text{brand}}$ catches `accounts.google.com.verify-session.top` (`0.9998`) while passing `accounts.google.com` (`0`). |
-| **Shared-cloud allowlisting loopholes** | Authority Gate $\mathcal{T}$ blocks $\mathcal{H}_{\text{shared}}$ (`pages.dev`, `vercel.app`, `web.app`) from trust bypass (`microsoft-office365-auth.pages.dev` caught at `0.9910`). |
-| **Uncalibrated Random Forest S-curve** | OOF sigmoid meta-stacking drops ECE from `0.0811` to `0.0188`, making `[0.45, 0.75)` & `>=0.75` thresholds reliable. |
-| **MV3 `onBeforeNavigate` async limit** | 2-stage guard: `<0.2 ms` inline JS fast-path + `~14 ms` async FastAPI escalation. |
-| **Sensitive OAuth/session tokens in logs** | Strips `?query` and `#fragment`, truncates display URL to 80 chars before SQLite storage. |
+### Problems We Fixed
+* **Fake 99% accuracy / domain memorization** $\to$ Fixed with `StratifiedGroupKFold` (0 shared domains between train & test).
+* **False alarms on `.co.in` / `.ac.in` sites** $\to$ Fixed with 52-suffix `eTLD+1` splitter (`www.sbi.co.in` dropped from `51.9%` false alarm to `22.1%` safe).
+* **HTTPS trap (thinking padlock = safe)** $\to$ Model ignores `https` (dropped to rank 31 out of 48) and catches 90.33% of live HTTPS phishing links.
+* **Subdomain spoofing & look-alikes** $\to$ Fixed with $\Delta_{\text{brand}}$ and homoglyph normalizer (`accounts.google.com.verify-session.top` $\to$ `99.98%`).
+* **Scammers hiding on free cloud sites (`pages.dev`, `vercel.app`)** $\to$ Authority Gate blocks shared cloud hosts from VIP allowlist.
+* **Uncalibrated AI percentages & slow SHAP** $\to$ Fixed with OOF sigmoid meta-stacking ($\text{ECE} = 0.0188$) and instant centroid attribution $\psi_j$.
+* **Leaking user OAuth tokens in logs** $\to$ Fixed by stripping `?query` and `#fragment` before saving to SQLite.
 
-### B. Remaining Honest Limitations (Why Accuracy Plateaus at ~93–94%) & Future Scope
-1. **Compromised Legitimate Hosts & Clean SaaS Form Builders:** E.g., `123formbuilder.com/form-4850478/` (`p=0.3952`) or hacked small-business site `pracadarepublicaembeja.net/men` (`p=0.2534`) have zero lexical anomalies in the URL string. *Mitigation:* Future work connects our calibrated **Medium-Risk Band ($0.45 \le p < 0.75$)** to an **isolated, opt-in headless Tier-2 DOM/logo verifier**.
-2. **Opaque URL Shorteners (`bit.ly`, `tinyurl.com`):** Flagged via `is_shortener=1`, but resolving the final redirect requires a network `HEAD` request intentionally omitted in zero-contact mode.
-3. **Static Brand & Suffix Registries:** $\mathcal{B}$ (48 brands), $\mathcal{E}_2$ (52 suffixes), and $\mathcal{H}_{\text{shared}}$ (43/45 shared hosts) require periodic sync with the automated **Mozilla Public Suffix List (PSL)**.
+### Honest Remaining Limitations (And How to Answer If Asked)
+1. **Hacked normal websites & free form builders:** Example: `123formbuilder.com/form-4850478/` (`39.5%`) or a hacked small shop site (`pracadarepublicaembeja.net/men`, `25.3%`). Because the URL text itself looks 100% normal, *no URL-only tool on Earth* can spot it without opening the page.
+   * *Future Solution:* Use our Yellow Band (`45%–75%`) to optionally open only those grey-area pages inside an **isolated sandboxed browser** to inspect HTML forms and logos.
+2. **Shortened Links (`bit.ly`, `tinyurl.com`):** Flagged with a warning (`is_shortener=1`), but revealing the hidden destination requires an HTTP request we intentionally forbid in zero-contact mode.
+3. **Static Brand / Suffix Lists:** Our 48 brands and 52 suffixes need periodic updates (easy to automate with Mozilla's Public Suffix List).
 
 ---
 
-## 7. Report (`report/main.pdf`) & Paper (`paper/paper.pdf`) Structure
+## 7. Paper & Report Quick Map
 
-- **IEEE Conference Paper (`paper/paper.pdf`):**
-  - Sec I: Introduction & 3 Methodological Flaws · Sec II: Related Work & Table I Comparison · Sec III: 5-Stage System Architecture (Fig. 1) & Threat Model · Sec IV: Formal 7-Tuple Mathematical Model & 48 Features (Table II) · Sec V: Experimental Setup (Hannousse, Ebbu2017, OpenPhish) · Sec VI: Results (Table III 9-Model Benchmark, Table IV Baselines + McNemar, Fig. 2 ROC & Calibration, Table V 7-Stage Ablation, Table VI 5-Fold CV + Bootstrap CI, Table VII Zero-Shot OOD, Table VIII Edge-Case Probes & Error Forensics) · Sec VII–VIII: Limitations & Conclusion.
-- **PCU Technical Seminar Report (`report/main.pdf`):**
-  - Ch. 1 Introduction · Ch. 2 Literature Survey · Ch. 3 Threat Model & Tech Stack · Ch. 4 Proposed Architecture · Ch. 5 Formal Math Model · Ch. 6 System Implementation & All Benchmark Results · Ch. 7 Limitations & Future Scope · Ch. 8 Conclusion · Appendices: Reproducing Execution & Sample API Payload.
+* **IEEE Research Paper (`paper/paper.pdf`):** Sec I Intro $\to$ Sec II Related Work (Table I) $\to$ Sec III 5-Stage Architecture (Fig. 1) $\to$ Sec IV Math Model & 48 Features (Table II) $\to$ Sec V Datasets $\to$ Sec VI Results (Tables III–VIII, ROC & Calibration Fig. 2) $\to$ Sec VII Limitations $\to$ Sec VIII Conclusion.
+* **PCU Seminar Report (`report/main.pdf`):** Ch. 1 Intro $\to$ Ch. 2 Literature Survey $\to$ Ch. 3 Threat Model & Tech Stack $\to$ Ch. 4 Architecture $\to$ Ch. 5 Math Model $\to$ Ch. 6 Implementation & Benchmarks $\to$ Ch. 7 Limitations & Future Scope $\to$ Ch. 8 Conclusion $\to$ Appendices.
 
 ---
 
-## 8. How to Download, Run & Present on Another PC Tomorrow
+## 8. How to Download & Run on Another PC Tomorrow (3 Steps)
 
-### Step 1: Clone & One-Click Launch (Windows Lab PC)
+### Fastest Way (One Command!)
 ```powershell
 git clone https://github.com/saksham-sammy/PhishGuard.git
 cd PhishGuard
 powershell -ExecutionPolicy Bypass -File .\run_demo.ps1
 ```
-*(Because `backend/models/phishguard_model.joblib` is now tracked in the repo, the lab PC **does NOT need to download datasets or retrain**—it boots directly into the trained PhishGuard-Stack model!)*
+*(The trained model `phishguard_model.joblib` is already inside GitHub—**no dataset download or retraining needed!** Runs 100% offline once Python/Node packages are installed.)*
 
-### Step 2: Manual Fallback (If Needed)
-- **Terminal 1 (Backend):**
+### Manual Backup (If `run_demo.ps1` Has Issues on Lab PC)
+* **Terminal 1 (Backend):**
   ```powershell
   cd PhishGuard\backend
   python -m venv .venv
@@ -209,90 +208,92 @@ powershell -ExecutionPolicy Bypass -File .\run_demo.ps1
   pytest -q
   uvicorn app.main:app --host 127.0.0.1 --port 8000
   ```
-- **Terminal 2 (Frontend):**
+* **Terminal 2 (Frontend):**
   ```powershell
   cd PhishGuard\frontend
   npm install
   npm run dev
   ```
-- **Open:** Web Console `http://localhost:5173` · Swagger Docs `http://127.0.0.1:8000/docs`
-- **Load Chrome Extension:** `chrome://extensions` $\to$ **Developer mode** $\to$ **Load unpacked** $\to$ select `PhishGuard\extension\`.
+* **Open Web UI:** `http://localhost:5173` (API Docs: `http://127.0.0.1:8000/docs`)
+* **Load Chrome Extension:** Open `chrome://extensions` $\to$ turn ON **Developer mode** $\to$ **Load unpacked** $\to$ pick `PhishGuard\extension\`.
 
-### Step 3: Live Invigilator Demo URLs (Show 10-Probe Contrast!)
-Test these directly in the **React Scanner UI**, **CLI (`python main.py "<url>" --verbose`)**, or **Chrome Extension**:
-1. **Legitimate Indian Bank (solves naive dot-splitting):** `https://www.sbi.co.in/web/personal-banking` $\to$ Low risk (`~0.22`)
-2. **Legitimate Indian University:** `https://www.iitb.ac.in/en/education/academic-divisions` $\to$ Low risk (`~0.005`)
-3. **Legitimate Deep Dev URL:** `https://docs.python.org/3/library/urllib.parse.html` $\to$ Low risk (`~0.04`)
-4. **Legitimate Search Query:** `https://google.com/search?q=machine+learning` $\to$ Low risk (`~0.039`)
-5. **Embedded-TLD Brand Cloaking (shows $\Delta_{\text{brand}}=1.00$):** `http://accounts.google.com.verify-session.top/login` $\to$ High risk (`0.9998`)
-6. **Homoglyph Typosquatting (`paypa1`):** `http://paypa1-secure.verify-account.tk/signin` $\to$ High risk (`1.0000`)
-7. **Cloud-Hosted Phishing (shows Authority Gate $\mathcal{H}_{\text{shared}}$):** `https://microsoft-office365-auth.pages.dev/login` $\to$ High risk (`0.9910`)
-8. **Raw IP Login Attack:** `http://192.168.1.100/paypal/login/verify.php` $\to$ High risk (`1.0000`)
-9. **Show History Privacy Redaction:** Scan `https://example.com/auth?token=SECRET_OAUTH_123#frag`, then open **History** tab to prove `?token=...` was stripped!
-10. **Show `pytest` Passing:** Run `.\backend\.venv\Scripts\python.exe -m pytest -q` $\to$ `63 passed`.
+### 6 Best URLs to Show Invigilators Live
+1. `https://www.sbi.co.in/web/personal-banking` $\to$ **Safe (~22%)** *(proves `.co.in` works)*
+2. `https://docs.python.org/3/library/urllib.parse.html` $\to$ **Safe (~4%)** *(proves long dev URLs aren't falsely flagged)*
+3. `http://accounts.google.com.verify-session.top/login` $\to$ **Phishing (99.98%)** *(proves brand spoofing)*
+4. `http://paypa1-secure.verify-account.tk/signin` $\to$ **Phishing (100%)** *(proves homoglyph `paypa1`)*
+5. `https://microsoft-office365-auth.pages.dev/login` $\to$ **Phishing (99.1%)** *(proves free-cloud protection)*
+6. `https://example.com/auth?token=SECRET123#abc` $\to$ Scan it, then open **History** tab to show `?token=SECRET123` was stripped!
 
 ---
 
-## 9. 4-Person Group Presentation Script (~8 Minutes Total)
+## 9. Copy-Paste WhatsApp Scripts for Your Groupmates (~2 Min Each)
 
-| Speaker | Slides / Section (2 mins each) | Exact Talking Points |
-|---|---|---|
-| **1. Kedar Kapse** *(Problem & Literature Gap)* | Problem Statement, Threat Model & Literature Survey | Explain why blacklists lag by hours on PhaaS campaigns, why fetching HTML leaks defender IP + adds 100+ ms latency, and the 3 flaws in old papers (random split domain leakage, HTTPS bias, naive dot splitting). |
-| **2. Ritesh Kumar** *(System Architecture & Tech Stack)* | 5-Stage Architecture & Deployment | Walk through Fig. 1: Client Entry (React, CLI, MV3 Extension 2-stage guard) $\to$ Authority Gate (excludes 43 shared cloud hosts) $\to$ FastAPI `/api/scan` $\to$ 3-band risk triage + query-redacted SQLite audit store. |
-| **3. Saurabh Singh** *(Dataset, Benchmarks & Results)* | Corpora, Ablation & Evaluation | Highlight zero-overlap `StratifiedGroupKFold` on Hannousse (11,429 URLs / 7,188 domains): **93.00%** accuracy, **0.9833** ROC-AUC, **92.25%** zero-shot on 10,000 Ebbu2017 URLs, **90.33%** on live 2026 OpenPhish, **12.7 ms** latency. |
-| **4. Saksham Sharma** *(Core Math, Stacking, Live Demo & Hard Q&A)* | Feature Engineering, Meta-Stacking, Attribution & Live Demo | Present $\Phi$ (48 features: eTLD+1, $\Delta_{\text{brand}}$, $\tau_{\text{typo}}$, Dirichlet $D_{\text{KL}}$) + $n$-grams, OOF sigmoid stacking, $\psi_j$ attributions, limitations (compromised hosts), and run the live React + CLI + Extension + `pytest` demo. |
+Send each friend their exact paragraph so nobody freezes on stage:
+
+### 1. Kedar Kapse (Intro & Problem)
+> *"Good morning Sir/Ma'am. Today phishing links are created and destroyed within hours using cheap domains and free HTTPS certificates, so traditional blacklists like Google Safe Browsing are too slow to catch them. Some tools download the webpage HTML to check it, but opening a hacker's link leaks the user's IP address, risks malware, and slows down browsing. On the other hand, many academic URL papers claim 99% accuracy only because they leak the same website domains into both training and test sets. Our project, **PhishGuard-Stack**, solves this by checking **only the URL text locally in 12.7 milliseconds** without ever touching the remote website."*
+
+### 2. Ritesh Kumar (System Architecture & Tech Stack)
+> *"Our system runs in 5 stages. Users can scan links from our **React + TypeScript dashboard**, a **CLI scanner**, or our **Chrome Manifest V3 extension** which checks links before the tab loads. Next, the **FastAPI backend** parses the URL and passes it through our **Authority Gate**—which fast-passes verified official domains like `google.com` while blocking free cloud hosting like `pages.dev` or `vercel.app` from getting whitelisted. Then it extracts features and sends the score back as **Green (Safe <45%), Yellow (Caution 45–75%), or Red (Block ≥75%)**, while saving a privacy-cleaned log in **SQLite** that strips out secret `?query` tokens."*
+
+### 3. Saurabh Singh (Datasets, Testing & Results)
+> *"To prove our model doesn't cheat by memorizing website names, we used `StratifiedGroupKFold` on **11,429 real URLs** across **7,188 unique domains** from Hannousse & Yahiouche so **zero domains overlap** between training and testing. On this strict test, our old 24-feature baseline got **87.18%** accuracy, while **PhishGuard-Stack jumps to 93.00% accuracy and 0.9833 ROC-AUC**, cutting false alarms by **40.4%**. Across 5 folds it stays steady at **92.69%**, gets **92.25%** zero-shot on 10,000 unseen Ebbu2017 URLs, and catches **90.33%** of 300 live 2026 OpenPhish attacks—all verified by **63 automated pytest tests**."*
+
+### 4. Saksham Sharma (Core AI, Formulas, Limitations & Live Demo)
+> *"Under the hood, we combine two views of every URL: **48 engineered features** (public-suffix `.co.in` splitting, homoglyph brand-spoofing detection $\Delta_{\text{brand}}$, and Dirichlet KL-divergence $D_{\text{KL}}$ for gibberish domains) plus **22,000 character 3–5 gram TF-IDF chunks**. Four diverse models—Logistic Regression, Random Forest, HistGradientBoosting, and a character linear model—are fused by an out-of-fold sigmoid meta-stacker that calibrates probabilities (`ECE = 0.0188`) and explains each prediction using benign-centroid attributions. Our honest boundary is that hacked clean websites or SaaS form links like `123formbuilder.com` have no lexical clues in the URL string, so in future work our Yellow risk band can trigger an optional sandboxed DOM check. Now I'll show the live dashboard, CLI, Chrome extension, and 63 pytest tests."*
 
 ---
 
-## 10. 25 Tough Invigilator Cross-Questions & Answers
+## 10. 25 Likely Invigilator Cross-Questions (Short Spoken Answers)
 
-1. **Q: Why didn't you claim 99% accuracy like many online phishing papers?**  
-   **A:** Papers reporting 99%+ almost always use random 80/20 splits or synthetic URLs, leaking paths from the same domain into both train and test sets. Under strict **registrable-domain-disjoint** evaluation (`StratifiedGroupKFold`, 0 domain overlap) on real URLs, **93.00%** (0.9833 ROC-AUC) reflects true generalization to unseen domains.
-2. **Q: What happens when a legitimate site like `www.sbi.co.in` has two dots in its suffix?**  
-   **A:** Naive dot-splitters treat `co` as the SLD and flag `sbi.co.in` (v1 gave `0.5194`). Our public-suffix splitter checks 52 multi-label suffixes $\mathcal{E}_2$, cleanly isolating `h_tld = co.in` and `h_sld = sbi` (PhishGuard-Stack scores `0.2211`).
-3. **Q: Why is `https` a bad primary feature today?**  
-   **A:** Over 53% of active 2026 OpenPhish attacks use valid ACME/DV TLS certificates. Relying on `https` creates false confidence. In our model, `https` drops to rank 31 (`0.0104` attribution weight).
-4. **Q: How do you separate `accounts.google.com` from `accounts.google.com.verify-session.top`?**  
-   **A:** Using **Brand-Domain Spoofing Divergence ($\Delta_{\text{brand}}$)**. For `accounts.google.com`, $h_{\text{sld}}=\text{google} \in \Omega(\text{google})$, so $\Delta_{\text{brand}} = 0$. For the spoof, $h_{\text{sld}}=\text{verify-session} \notin \Omega(\text{google})$, triggering $\Delta_{\text{brand}} = 1.00$ (`p = 0.9998`).
-5. **Q: How do you catch homoglyphs like `paypa1` or `rnicrosoft`?**  
-   **A:** Our canonicalizer $\Gamma(t)$ maps confusables (`1`$\to$`l/i`, `0`$\to$`o`, `rn`$\to$`m`, `vv`$\to$`w`), and $\kappa(t,b)$ applies length-gated Levenshtein edit distance $\delta$ so short words like `apply` don't collide with `apple`.
-6. **Q: Why use Dirichlet smoothing ($\alpha=5.0$) in KL-divergence instead of raw character probabilities?**  
-   **A:** Short 3–4 letter legitimate domains (`sbi`, `ibm`) have tiny sample sizes $n$, which blows up unsmoothed $D_{\text{KL}}$. Pulling $\tilde{P}_h$ toward empirical benign prior $Q$ forces $D_{\text{KL}} \to 0$ on short domains while catching long randomized phishing strings.
-7. **Q: If `pages.dev` or `vercel.app` is a popular cloud platform, why not whitelist it?**  
-   **A:** Because attackers host free phishing kits on multi-tenant subdomains like `microsoft-office365-auth.pages.dev`. Our Authority Gate $\mathcal{T}$ explicitly excludes 43 shared hosting suffixes ($\mathcal{H}_{\text{shared}}$) from trust bypass and sets `free_hosting_host=1`.
-8. **Q: Why combine 48 tabular features with 22,000 character $n$-grams?**  
-   **A:** Tabular features capture domain invariants ($\Delta_{\text{brand}}$, eTLD+1), while character 3–5 grams capture subword attack affixes (`wp-admin/`, `webscr?cmd=`). Our ablation shows fusing them (`A5` $\to$ `A6`) lifts accuracy from **89.50%** to **93.00%** and ROC-AUC to **0.9833**.
-9. **Q: Why use out-of-fold (OOF) predictions to train the meta-stacker?**  
-   **A:** If you train the meta-learner on in-sample predictions, high-capacity tree models (`RF`, `HGB`) look artificially near-perfect and steal all meta-weight. Domain-disjoint 5-fold OOF predictions force honest calibration on unseen domains.
-10. **Q: Why include clipped log-odds $\ell(p)$ and epistemic disagreement $\sigma_{\text{dis}}$ in the meta-stacker?**  
-    **A:** Probabilities near 0 and 1 saturate; log-odds $\ln(p/(1-p))$ linearizes extreme confidence for the sigmoid meta-learner, while $\sigma_{\text{dis}}$ tells the meta-learner when tabular vs character models disagree.
-11. **Q: Why did Random Forest alone have bad calibration ($\text{ECE}=0.0811$) and how did you fix it?**  
-    **A:** Averaging bootstrap tree votes compresses probabilities away from 0 and 1 (classic S-curve distortion). OOF sigmoid meta-stacking aligns predictions with true empirical risk ($\text{ECE} = 0.0188$, Brier $= 0.0494$), making `0.45` and `0.75` thresholds trustworthy.
-12. **Q: Why did you choose Logistic Regression, Random Forest, HistGradientBoosting, and Char Linear instead of a deep Transformer/BERT?**  
-    **A:** Transformers require GPUs or ~100+ ms CPU latency per URL and lack crisp feature-level auditability. Our dual-modal stack achieves **0.9833 ROC-AUC** in **12.72 ms** on a single CPU thread with exact feature attributions.
-13. **Q: How does your fast feature attribution $\psi_j(\mathbf{x})$ work without SHAP?**  
-    **A:** KernelSHAP is combinatorial and too slow for real-time pre-navigation. We compute each feature's clipped z-score from the benign centroid $(\frac{x_j - \mu_j^{(0)}}{\sigma_j})$ weighted by $0.45\tilde{w}_j^{\text{LR}} + 0.55\tilde{g}_j^{\text{RF}} s_j$ in $\mathcal{O}(1)$ time.
-14. **Q: Does the Chrome Manifest V3 extension block the network synchronously on `POST /api/scan`?**  
-    **A:** No—we explicitly acknowledge MV3 `onBeforeNavigate` does not pause the network stack for async HTTP. So Stage 1 runs a **<0.2 ms inline JS fast-path** before connection setup, and Stage 2 asynchronously runs FastAPI (~14 ms) and redirects to `blocked.html` if $p \ge 0.75$.
-15. **Q: What happens if the user scans a URL containing an OAuth token or password reset link?**  
-    **A:** `db.py` strips everything after `?` and `#` and truncates the display URL to 80 characters before parameterized SQLite insertion, so private tokens are never stored.
-16. **Q: How do you prevent SQL injection in SQLite?**  
-    **A:** `backend/app/database/db.py` uses `sqlite3` parameterized queries (`VALUES (?, ?, ?, ?, ?)`) everywhere—never string formatting.
-17. **Q: What is your worst-case inference time complexity?**  
-    **A:** $\mathcal{O}(1)$ with respect to corpus size $N$, because input length is capped at $|u| \le 2048$, brand Levenshtein uses banded DP across fixed $|\mathcal{B}|=48$ brands, and tree inference traverses $460$ fixed-depth trees (`RF` 200 + `HGB` 260). Median = **12.72 ms**, p99 = **19.35 ms**.
-18. **Q: How do you prove the improvement over the 24-feature baseline isn't random luck?**  
-    **A:** Two ways: (1) 5-fold domain-disjoint CV gives **$92.69\% \pm 0.40\%$**; (2) paired McNemar's test on the exact same 2,286 URLs shows PhishGuard-Stack fixes $n_{10}=201$ baseline errors vs only $n_{01}=68$ regressions ($\chi^2_{\text{cc}} = 64.77, p < 10^{-15}$).
-19. **Q: How did it perform on completely unseen external datasets without retraining?**  
-    **A:** Zero-shot on **10,000 unseen Ebbu2017 URLs**: **92.25%** accuracy (0.9813 AUC, +7.68 pts over 24f RF). Zero-shot on **300 live 2026 OpenPhish URLs**: **90.33%** recall.
-20. **Q: What URLs CANNOT be detected by PhishGuard-Stack?**  
-    **A:** Compromised authentic domains with clean URLs (e.g., `pracadarepublicaembeja.net/men`, $p=0.2534$) and phishing forms hosted inside clean SaaS builders (`123formbuilder.com/form-4850478/`, $p=0.3952$), because no lexical anomaly exists in the URL string itself.
-21. **Q: How would you solve that limitation in future work?**  
-    **A:** Route Medium-Risk URLs ($0.45 \le p < 0.75$) and unknown SaaS form builders to an **isolated, opt-in headless Tier-2 DOM & visual-logo verifier**, keeping default browsing 100% fetch-free.
-22. **Q: What happens with `bit.ly` or `tinyurl.com` shortened links?**  
-    **A:** `is_shortener=1` triggers a cautionary warning, but expanding the target requires an HTTP `HEAD` redirect check which violates our strict zero-network-fetch constraint.
-23. **Q: Why did `http://animaldiversity.org/accounts/Mus_musculus/` trigger a false positive ($p=0.6759$)?**  
-    **A:** It uses plaintext HTTP (`https=0`) and the path token `/accounts/` (which refers to biological species accounts, not login!). Crucially, `0.6759` falls in the **Medium** advisory band (`0.45–0.75`), NOT the hard block band (`>=0.75`).
-24. **Q: Can this work completely offline on a lab PC with no internet?**  
-    **A:** Yes! Once Python/Node dependencies and `phishguard_model.joblib` are on disk, **100% of inference, UI, CLI, and extension screening runs locally offline**—because PhishGuard never contacts external servers!
-25. **Q: What tests verify that your implementation actually works?**  
-    **A:** We have **63 automated `pytest` unit and integration tests** (`backend/tests/`) covering feature extraction invariants, eTLD+1 parsing, homoglyph brand spoofing, FastAPI `/health`, `/scan`, `/model/metrics`, `/history` endpoints, and privacy redaction.
+1. **Why is your accuracy 93% instead of 99%?**  
+   Because 99% papers leak the same domain names into both train and test sets. With **zero domain overlap** on real data, 93.00% (0.9833 ROC-AUC) is honest real-world accuracy.
+2. **Why not just check if the URL uses `https`?**  
+   Over 53% of live 2026 OpenPhish attacks use valid HTTPS! Relying on `https` is a trap, so in our model `https` dropped to rank 31.
+3. **What does "fetch-free" mean?**  
+   Zero DNS, TLS, or HTTP packets are ever sent to the suspect URL. Everything runs locally on the URL text string in 12.7 ms.
+4. **How do you handle Indian sites like `www.sbi.co.in`?**  
+   Our public-suffix splitter knows 52 two-part endings like `.co.in` and `.ac.in`, so it identifies `sbi` as the real domain instead of flagging `co.in` as an extra subdomain.
+5. **How do you catch `accounts.google.com.verify-session.top`?**  
+   Our Brand-Spoofing Divergence ($\Delta_{\text{brand}}$) sees `google` in the subdomain while the actual domain owner is `verify-session` (not Google), scoring it `99.98%` phishing.
+6. **How do you catch `paypa1` (`1` instead of `l`)?**  
+   We normalize look-alike characters (`1`$\to$`l/i`, `0`$\to$`o`, `rn`$\to$`m`, `vv`$\to$`w`) and run a length-checked Levenshtein edit distance against 48 major brands.
+7. **Why do you block `pages.dev` or `vercel.app` from the VIP allowlist?**  
+   Because anyone can upload a fake Microsoft or bank login page on free cloud subdomains (`microsoft-office365-auth.pages.dev`).
+8. **What are character $n$-grams and why use them?**  
+   3–5 letter sliding chunks of the URL. They automatically catch scam fragments like `wp-`, `.tk`, or `verif` that hand-made rules might miss, lifting accuracy from 89.5% to 93.0%.
+9. **Why use 4 different AI models instead of 1?**  
+   Linear models, Random Forests, Boosted Trees, and Character $n$-gram models catch different patterns. Combining them beats every single model alone.
+10. **What does "out-of-fold meta-stacking" mean in simple words?**  
+    Instead of letting the Head Judge train on practice-exam scores where tree models memorized answers, it learns weights strictly on *unseen website folds*, preventing overconfidence.
+11. **What is $L_2$ regularization?**  
+    A penalty that keeps weights balanced so the model doesn't over-rely on any single keyword or clue.
+12. **What are Brier Score (`0.0494`) and ECE (`0.0188`)?**  
+    They measure whether the predicted percentage is trustworthy. An ECE of `1.88%` means when our system says 80% risk, roughly 80% of those links are truly phishing.
+13. **What is McNemar's test?**  
+    A paired statistical test comparing two models on the exact same test URLs. Our $p < 10^{-15}$ proves PhishGuard-Stack's gain over v1 is real, not luck.
+14. **Why not use SHAP for explanations?**  
+    SHAP is too slow for real-time pre-navigation blocking. Our benign-centroid formula $\psi_j$ gives signed feature reasons in <1 ms.
+15. **Why not use BERT / a Transformer?**  
+    Transformers are heavy and slow on CPU without a GPU. Our stack runs in **12.72 ms** on a single CPU thread with full explainability.
+16. **How does the Chrome extension actually block pages before load?**  
+    Stage 1 runs an inline JavaScript check in `<0.2 ms` on `onBeforeNavigate` for obvious traps; Stage 2 checks FastAPI asynchronously (`~14 ms`) and redirects to `blocked.html` if risk $\ge 75\%$.
+17. **How do you protect user privacy in scan history?**  
+    We strip `?query` and `#fragment` (which hold OAuth tokens/session IDs) and truncate to 80 chars before inserting into SQLite.
+18. **How do you stop SQL injection?**  
+    All database calls in `db.py` use parameterized `?` placeholders—user strings are never pasted into SQL commands.
+19. **What is Dirichlet smoothing in $D_{\text{KL}}$?**  
+    Adding a small prior ($\alpha = 5.0$) so short real domains like `sbi` or `ibm` don't look "mathematically weird", while long gibberish scam domains still stand out.
+20. **What does `StratifiedGroupKFold` do?**  
+    Keeps all URLs from the same website in the same fold and keeps 50/50 phishing/safe balance, guaranteeing zero domain leakage.
+21. **How well does it work on completely new datasets?**  
+    Without retraining: **92.25%** on 10,000 unseen Ebbu2017 URLs, and **90.33%** recall on 300 live 2026 OpenPhish URLs.
+22. **What is the biggest weakness/limitation?**  
+    Compromised legitimate websites or Google/123FormBuilder-style SaaS forms (`123formbuilder.com/form-4850478/`), because the URL text itself looks completely normal.
+23. **What happens with `bit.ly` short links?**  
+    They trigger a caution warning (`is_shortener=1`), because expanding them requires an outbound HTTP request that breaks zero-contact safety.
+24. **Does this need internet to run during our demo?**  
+    **No!** Once dependencies and `phishguard_model.joblib` are present, 100% of scanning, UI, CLI, and extension protection works offline.
+25. **How many automated tests prove the code works?**  
+    **63 pytest tests** (`pytest -q`) covering feature math, edge cases, API endpoints, and database redaction—all passing.
